@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link href="./assets/style.css" rel="stylesheet">
+    <title>PiTisseri3: Sun today and Archive</title>
+
+</head>
+
+<body>
+
+    <section id="morse-section">
+    <h2>Learn Morse Code</h2>
+
+    <div id="morse-layout">
+
+        <div id="morse-task">
+            <h3>Key out this word:</h3>
+            <div id="morse-word"></div>
+
+            <p>Your input: <span id="morse-buffer"></span></p>
+            <p id="morse-status" aria-live="polite"></p>
+
+            <label>
+                <input type="checkbox" id="morse-hints" checked>
+                Show patterns
+            </label>
+
+            <div id="morse-modes" role="group" aria-label="Speed mode">
+                <button type="button" data-unit="150" data-hz="300" aria-pressed="true">Beginner</button>
+                <button type="button" data-unit="100" data-hz="500" aria-pressed="false">Radio exam</button>
+                <button type="button" data-unit="60" data-hz="700" aria-pressed="false">Conversational</button>
+            </div>
+
+
+        </div>
+
+        <div id="morse-keyer">
+            <button id="morse-key" type="button">Press and hold</button>
+
+            <div id="morse-gauge">
+                <span id="morse-gauge-fill"></span>
+                <span id="morse-gauge-mark"></span>
+            </div>
+            <p id="morse-gauge-label"></p>
+
+            <ul id="morse-legend">
+                <li><strong>Dot ·</strong> press for less than <span data-sec="dashAt"></span> s (aim for <span data-sec="dot"></span> s)</li>
+                <li><strong>Dash –</strong> press for <span data-sec="dashAt"></span> s or more (aim for <span data-sec="dash"></span> s)</li>
+                <li><strong>Next letter</strong> let go and wait <span data-sec="gap"></span> s</li>
+            </ul>
+        </div>
+
+    </div>
+
+    <details id="morse-chart">
+        <summary>Morse chart</summary>
+        <div id="morse-chart-grid"></div>
+    </details>
+</section>
+<script>
+    (() => {
+  const root = document.getElementById("morse-section");
+  if (!root) return;
+
+  // Speed modes: the number is the UNIT in ms (length of one dot).
+  let UNIT = 150;
+  let DASH_AT, LETTER_GAP, GAUGE_MAX;
+
+  function applyUnit(value) {
+    UNIT = value;
+    DASH_AT = UNIT * 2;
+    LETTER_GAP = UNIT * 6;
+    GAUGE_MAX = UNIT * 4;
+  }
+  applyUnit(UNIT);
+
+  const NEXT_WORD_DELAY = 1000; // ms pause before the next word appears
+  const GAUGE_WIDTH_REM = 16;
+  let TONE_HZ = 300; // set by the mode buttons (low pitch = beginner, high = conversational)
+  const WORDS_URL = "./morse_words.json";
+
+  const CODE = {
+    a: ".-",   b: "-...", c: "-.-.", d: "-..",  e: ".",
+    f: "..-.", g: "--.",  h: "....", i: "..",   j: ".---",
+    k: "-.-",  l: ".-..", m: "--",   n: "-.",   o: "---",
+    p: ".--.", q: "--.-", r: ".-.",  s: "...",  t: "-",
+    u: "..-",  v: "...-", w: ".--",  x: "-..-", y: "-.--",
+    z: "--.."
+  };
+
+  const DECODE = Object.fromEntries(
+    Object.entries(CODE).map(([letter, pattern]) => [pattern, letter])
+  );
+
+  const $ = id => document.getElementById(id);
+
+  const key = $("morse-key");
+  const wordBox = $("morse-word");
+  const bufferBox = $("morse-buffer");
+  const statusBox = $("morse-status");
+  const hintToggle = $("morse-hints");
+  const gaugeFill = $("morse-gauge-fill");
+  const gaugeLabel = $("morse-gauge-label");
+  const chartGrid = $("morse-chart-grid");
+  const modeButtons = root.querySelectorAll("#morse-modes button");
+  const pitchValue = $("morse-pitch-value");
+
+  let words = [];
+  let word = "";
+  let index = 0;
+  let buffer = "";
+  let pressStart = null;
+  let gapTimer = null;
+  let nextWordTimer = null;
+  let frame = null;
+  let finished = false;
+  let audio = null;
+  let oscillator = null;
+  let gain = null;
+
+  function show(pattern) {
+    return pattern.split("").map(s => (s === "." ? "·" : "–")).join(" ");
+  }
+
+  function seconds(ms) {
+    return String(ms / 1000);
+  }
+
+  function fillLegend() {
+    const values = {
+      dashAt: seconds(DASH_AT),
+      dot: seconds(UNIT),
+      dash: seconds(UNIT * 3),
+      gap: seconds(LETTER_GAP)
+    };
+
+    root.querySelectorAll("[data-sec]").forEach(node => {
+      node.textContent = values[node.dataset.sec];
+    });
+  }
+
+  function fillChart() {
+    chartGrid.replaceChildren();
+
+    Object.entries(CODE).forEach(([letter, pattern]) => {
+      const cell = document.createElement("span");
+      const name = document.createElement("strong");
+      name.textContent = letter.toUpperCase();
+      cell.appendChild(name);
+      cell.appendChild(document.createTextNode(" " + show(pattern)));
+      chartGrid.appendChild(cell);
+    });
+  }
+
+  function renderWord() {
+    wordBox.replaceChildren();
+
+    word.split("").forEach((letter, i) => {
+      const slot = document.createElement("div");
+      slot.className = "morse-slot";
+
+      const big = document.createElement("span");
+      big.className = "morse-letter";
+      big.textContent = letter.toUpperCase();
+
+      const pattern = document.createElement("span");
+      pattern.className = "morse-pattern";
+      pattern.textContent = show(CODE[letter]);
+
+      slot.appendChild(big);
+      slot.appendChild(pattern);
+      wordBox.appendChild(slot);
+    });
+
+    updateSlots();
+  }
+
+  function updateSlots() {
+    [...wordBox.children].forEach((slot, i) => {
+      slot.classList.toggle("done", i < index);
+      slot.classList.toggle("current", i === index && !finished);
+    });
+  }
+
+  function setStatus(text) {
+    statusBox.textContent = text;
+  }
+
+  function resetGauge() {
+    gaugeFill.style.width = "0rem";
+    gaugeLabel.textContent = "";
+  }
+
+  function startTone() {
+    if (!audio) {
+      const Context = window.AudioContext || window.webkitAudioContext;
+      if (!Context) return;
+      audio = new Context();
+    }
+
+    if (audio.state === "suspended") audio.resume();
+
+    const now = audio.currentTime;
+    oscillator = audio.createOscillator();
+    gain = audio.createGain();
+
+    oscillator.type = "sine";
+    oscillator.frequency.value = TONE_HZ;
+    gain.gain.setValueAtTime(0, now);
+    gain.gain.linearRampToValueAtTime(0.25, now + 0.01);
+
+    oscillator.connect(gain);
+    gain.connect(audio.destination);
+    oscillator.start();
+  }
+
+  function stopTone() {
+    if (!oscillator) return;
+
+    const now = audio.currentTime;
+    gain.gain.cancelScheduledValues(now);
+    gain.gain.setValueAtTime(gain.gain.value, now);
+    gain.gain.linearRampToValueAtTime(0, now + 0.01);
+    oscillator.stop(now + 0.02);
+
+    oscillator = null;
+    gain = null;
+  }
+
+  function tick() {
+    if (pressStart === null) return;
+
+    const elapsed = performance.now() - pressStart;
+    const width = Math.min(elapsed, GAUGE_MAX) / GAUGE_MAX * GAUGE_WIDTH_REM;
+
+    gaugeFill.style.width = width + "rem";
+    gaugeLabel.textContent = elapsed >= DASH_AT ? "dash –" : "dot ·";
+
+    frame = requestAnimationFrame(tick);
+  }
+
+  function press() {
+    if (pressStart !== null || finished || !word) return;
+
+    clearTimeout(gapTimer);
+    pressStart = performance.now();
+    key.classList.add("pressed");
+    startTone();
+    tick();
+  }
+
+  function release() {
+    if (pressStart === null) return;
+
+    const elapsed = performance.now() - pressStart;
+
+    pressStart = null;
+    cancelAnimationFrame(frame);
+    key.classList.remove("pressed");
+    stopTone();
+    resetGauge();
+
+    buffer += elapsed >= DASH_AT ? "-" : ".";
+    bufferBox.textContent = show(buffer);
+
+    gapTimer = setTimeout(commit, LETTER_GAP);
+  }
+
+  function commit() {
+    const typed = buffer;
+    const letter = DECODE[typed];
+    const expected = word[index];
+
+    buffer = "";
+    bufferBox.textContent = "";
+
+    if (letter === expected) {
+      index++;
+      setStatus(letter.toUpperCase() + " is correct.");
+
+      if (index >= word.length) {
+        finished = true;
+        setStatus("You keyed " + word.toUpperCase());
+        // Auto-advance: no button press needed.
+        clearTimeout(nextWordTimer);
+        nextWordTimer = setTimeout(pickWord, NEXT_WORD_DELAY);
+      }
+
+      updateSlots();
+      return;
+    }
+
+    if (letter) {
+      setStatus(
+        "That was " + letter.toUpperCase() + " (" + show(typed) + "). " +
+        "You need " + expected.toUpperCase() + " (" + show(CODE[expected]) + ")."
+      );
+    } else {
+      setStatus(show(typed) + " is not a letter. Try " + expected.toUpperCase() + " again.");
+    }
+  }
+
+  function pickWord() {
+    clearTimeout(nextWordTimer);
+
+    const previous = word;
+    let next = previous;
+
+    for (let i = 0; i < 10 && next === previous; i++) {
+      next = words[Math.floor(Math.random() * words.length)];
+    }
+
+    word = String(next).toLowerCase().replace(/[^a-z]/g, "");
+    index = 0;
+    buffer = "";
+    finished = false;
+    bufferBox.textContent = "";
+    setStatus("Press and hold the key to send a dot or a dash.");
+    renderWord();
+  }
+
+  async function loadWords() {
+    try {
+      const response = await fetch(WORDS_URL);
+
+      if (!response.ok) throw new Error("Could not load " + WORDS_URL);
+
+      const data = await response.json();
+      words = (Array.isArray(data) ? data : data.words || [])
+        .map(w => String(w).toLowerCase().replace(/[^a-z]/g, ""))
+        .filter(Boolean);
+
+      if (!words.length) throw new Error("No words in " + WORDS_URL);
+
+      pickWord();
+
+    } catch (error) {
+      setStatus("Could not load the word list.");
+      console.error(error);
+    }
+  }
+
+  function setMode(button) {
+    // Drop any half-entered letter so old timing doesn't leak into the new mode.
+    clearTimeout(gapTimer);
+    buffer = "";
+    bufferBox.textContent = "";
+
+    applyUnit(Number(button.dataset.unit));
+    TONE_HZ = Number(button.dataset.hz);
+    modeButtons.forEach(b => b.setAttribute("aria-pressed", String(b === button)));
+    fillLegend();
+  }
+
+  modeButtons.forEach(button => {
+    button.addEventListener("click", () => setMode(button));
+  });
+
+  key.addEventListener("pointerdown", event => {
+    event.preventDefault();
+    key.setPointerCapture(event.pointerId);
+    press();
+  });
+
+  key.addEventListener("pointerup", release);
+  key.addEventListener("pointercancel", release);
+  key.addEventListener("lostpointercapture", release);
+  key.addEventListener("blur", release);
+  key.addEventListener("contextmenu", event => event.preventDefault());
+
+  key.addEventListener("keydown", event => {
+    if (event.code !== "Space" && event.code !== "Enter") return;
+    event.preventDefault();
+    if (!event.repeat) press();
+  });
+
+  key.addEventListener("keyup", event => {
+    if (event.code !== "Space" && event.code !== "Enter") return;
+    event.preventDefault();
+    release();
+  });
+
+  hintToggle.addEventListener("change", () => {
+    wordBox.classList.toggle("hide-hints", !hintToggle.checked);
+  });
+
+  fillLegend();
+  fillChart();
+  resetGauge();
+  loadWords();
+})();
+</script>
+</body>
+</html>
