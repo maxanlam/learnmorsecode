@@ -1,0 +1,265 @@
+@font-face {
+    font-family: "garamond";
+    src: url("./ebgaramondsc08-regular.otf");
+}
+
+@font-face {
+    font-family: "head";
+    src: url("./CirrusCumulus.woff");
+}
+
+:root {
+    --fg: #000;
+    --bg: #fff;
+}
+
+body {
+    margin: 0;
+    padding: 0 2rem 4rem;
+    color: var(--fg);
+    background-color: var(--bg);
+    font-family: "garamond", serif;
+    font-size: 1.1rem;
+    line-height: 1.5;
+}
+
+* {
+    scrollbar-color: currentColor transparent;
+    scrollbar-width: thin;
+}
+
+*::-webkit-scrollbar {
+    width: 0.5rem;
+    height: 0.5rem;
+}
+
+*::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+    background-color: black;
+}
+
+h2 {
+    margin: 0 0 1rem;
+    font-family: "head", sans-serif;
+    line-height: 1.1;
+}
+
+h3 {
+    margin: 0 0 0.5rem;
+    font-family: "garamond", serif;
+    font-size: 1.5rem;
+    font-weight: normal;
+}
+
+p {
+    margin: 0 0 1rem;
+}
+
+button,
+summary,
+label {
+    font-family: "garamond", serif;
+    font-size: 1.1rem;
+}
+
+button {
+    color: inherit;
+    cursor: pointer;
+}
+
+#morse-section {
+    position: relative;
+    margin-top: 4rem;
+    padding-top: 2rem;
+}
+
+#morse-layout {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: 2rem 3rem;
+    margin-bottom: 2rem;
+}
+
+#morse-task,
+#morse-keyer {
+    min-width: 0;
+}
+
+#morse-word {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1rem;
+    margin-bottom: 1.5rem;
+}
+
+.morse-slot {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-width: 4rem;
+    padding: 0.75rem 0.5rem;
+    border: 0.1rem solid transparent;
+    border-radius: 1rem;
+}
+
+.morse-slot.current {
+    border: 0.1rem dashed black;
+}
+
+.morse-slot.done {
+    border: 0.1rem solid black;
+}
+
+.morse-letter {
+    font-family: "head", sans-serif;
+    font-size: 3rem;
+    line-height: 1;
+}
+
+.morse-pattern {
+    min-height: 1.5rem;
+    margin-top: 0.5rem;
+    font-family: "garamond", serif;
+    font-size: 1.1rem;
+    letter-spacing: 0.1rem;
+    white-space: nowrap;
+}
+
+#morse-word.hide-hints .morse-pattern {
+    visibility: hidden;
+}
+
+#morse-buffer {
+    display: inline-block;
+    min-height: 1.5rem;
+    font-family: "garamond", serif;
+    font-size: 1.5rem;
+    letter-spacing: 0.25rem;
+    vertical-align: middle;
+}
+
+#morse-status {
+    min-height: 3rem;
+}
+
+#morse-task label {
+    display: inline-block;
+    margin-bottom: 1rem;
+    cursor: pointer;
+}
+
+#morse-key {
+    display: block;
+    width: 100%;
+    max-width: 24rem;
+    min-height: 9rem;
+    margin-bottom: 1.5rem;
+    padding: 1rem;
+    font-family: "garamond", serif;
+    font-size: 1.5rem;
+    color: inherit;
+    background-color: var(--bg);
+    border: 0.1rem solid black;
+    border-radius: 1rem;
+    user-select: none;
+    -webkit-user-select: none;
+    touch-action: manipulation;
+}
+
+#morse-key.pressed {
+    color: var(--bg);
+    background-color: var(--fg);
+}
+
+#morse-key:focus-visible {
+    outline: 0.1rem dashed black;
+    outline-offset: 0.3rem;
+}
+
+#morse-gauge {
+    position: relative;
+    width: 16rem;
+    height: 1rem;
+    border: 0.1rem solid black;
+    border-radius: 1rem;
+    overflow: hidden;
+}
+
+#morse-gauge-fill {
+    display: block;
+    width: 0;
+    height: 100%;
+    background-color: black;
+}
+
+#morse-gauge-mark {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 8rem;
+    border-left: 0.1rem dashed var(--bg);
+    mix-blend-mode: difference;
+}
+
+#morse-gauge-label {
+    min-height: 1.5rem;
+    margin: 0.25rem 0 1rem;
+    font-size: 1rem;
+}
+
+#morse-legend {
+    margin: 0;
+    padding: 1rem 0 0;
+    list-style: none;
+    border-top: 0.1rem dashed black;
+}
+
+#morse-legend li {
+    margin-bottom: 0.5rem;
+}
+
+#morse-modes button {
+    display: inline;
+    padding: 0.35rem 1rem;
+    font: inherit;
+    color: inherit;
+    background: none;
+    border: 0.1rem dashed black;
+    border-radius: 1rem;
+}
+
+#morse-modes button[aria-pressed="true"] {
+    border-style: solid;
+}
+
+#morse-chart {
+    padding-top: 1rem;
+    border-top: 0.1rem dashed black;
+}
+
+#morse-chart summary {
+    cursor: pointer;
+}
+
+#morse-chart-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(7rem, 1fr));
+    gap: 0.5rem 1rem;
+    margin-top: 1rem;
+    font-size: 1rem;
+    white-space: nowrap;
+}
+
+@media screen and (max-width: 60rem) {
+    body {
+        padding: 0 1rem 3rem;
+    }
+
+    #morse-layout {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
